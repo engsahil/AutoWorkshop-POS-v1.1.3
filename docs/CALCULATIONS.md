@@ -1,0 +1,77 @@
+# Calculation rules
+
+One engine (`src/lib/analytics.ts` + `src/lib/itemSales.ts`) feeds the Dashboard, Analytics, Reports
+and the invoice list. The rules below are the contract those screens rely on.
+
+All money is stored and computed in **integer paisa** (1 currency unit = 100 paisa). Timestamps are Unix
+milliseconds. Periods follow the workshop timezone from Settings; weeks start on Monday.
+
+## Sales
+
+| Figure | Rule |
+| --- | --- |
+| Completed invoices | `invoice.status === 'completed'`. **Voided invoices are excluded everywhere**, including their lines and payments. |
+| Gross sales | Σ `invoice.subtotalPaisa` — quantity × rate − line discounts, before invoice-level discounts and tax. |
+| Invoice discounts | Σ `invoice.discountPaisa`. |
+| Net sales | Gross sales − invoice discounts. **Tax is not included.** |
+| Tax | Σ `invoice.taxPaisa`, reported separately. |
+| Invoice total (incl. tax) | Σ `invoice.totalPaisa` = subtotal − discount + tax. Used for receivables, not for sales KPIs. |
+| Invoice count | Number of completed invoices in the period. |
+
+Returns and refunds are deliberately **not** subtracted from gross/net sales: a return belongs to the period it
+was issued in, and subtracting it from a sale that happened earlier would misstate both periods.
+
+| Figure | Rule |
+| --- | --- |
+| Returns | Σ `return.subtotalPaisa` for returns issued in the period (credit notes). |
+| Net revenue | Net sales − returns. |
+| COGS | Σ cost × quantity for part lines on completed invoices, **minus** the cost of part lines that were returned to stock. |
+| Gross profit | Net revenue − COGS. |
+| Collected | Σ non-void **sale payments** dated in the period. This is cash movement, not invoiced revenue; an old invoice paid today counts here and not in net sales. |
+| Refunds | Σ non-void **refund payments** dated in the period. Reported separately; never netted into collected. |
+| Outstanding / receivables | Σ `invoice.duePaisa` of completed invoices in the period. It is the unpaid part of those invoices, not the customer's whole ledger. |
+
+## Item-wise reporting
+
+For each completed invoice line:
+
+```
+line gross      = qty × rate − line discount            (pre-tax)
+invoice ratio   = (subtotal − invoice discount) / subtotal
+line revenue    = line gross × invoice ratio            (rounded to paisa)
+```
+
+Invoice-level discounts are allocated proportionally, so the sum of item revenue equals **net sales** for the
+same period. Rows are grouped by `(kind, refId, piece)`; a pair and a left piece of the same product are separate
+rows. `distinctProducts` counts different `(kind, refId or name)` values, while `totalQty` sums line quantities.
+Returns do not reduce item quantities (they are reported by the returns register).
+
+## Paired stock
+
+| Mode | Stock | Selling a pair | Selling one piece |
+| --- | --- | --- | --- |
+| `none` (legacy) | `qty` | −1 | not offered |
+| `fraction` | `qty` counts pairs, may be fractional | −1 | −0.5 |
+| `components` | `leftQty` + `rightQty` pieces; `qty` is their sum | −1 left and −1 right | −1 on that side only |
+
+`pricePaisa` is always the price of a complete pair; a piece costs `piecePricePaisa`, defaulting to half the pair
+price. Purchases, sales, job-card invoicing, voids, returns and adjustments all call `src/lib/paired.ts`; no
+screen performs its own stock arithmetic. Negative stock is refused unless **Settings → Documents → Allow
+selling below available stock** is enabled.
+
+## Dashboards and periods
+
+Dashboard "Today", "This week" (Monday start) and "This month" use the same `summarise()` function as Reports.
+They show gross sales, discounts, returns, collected and outstanding, with the invoice count. The comparison
+against last month uses net revenue (net sales − returns) so returns cannot flatter a month.
+
+## Migration and import
+
+- Archive CSV money columns end in `Paisa` and are integer paisa.
+- Legacy JSON/SQL values are currency units and are multiplied by 100, unless the column name contains `Paisa`.
+- Imported invoice totals are preserved from the source. If an explicit total implies an invoice discount, that
+  discount is derived (`line net + tax − total`) so the stored invoice still satisfies
+  `subtotal − discount + tax = total`. Post-import verification re-reads every imported invoice and compares the
+  recomputed total and line sum.
+- Purchase documents imported from a legacy file do **not** add stock again: the source stock figure already
+  includes them. This is stated in the import preview.
