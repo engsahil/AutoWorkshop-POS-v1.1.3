@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { resetWorkspace, owner } from '../../test/workspace';
 import { createCustomer, createPart, createVehicle } from '../repo';
 import { sell, computeInvoice, payInvoice } from '../transactions';
-import { dbGet, dbAll } from '../db';
+import { dbGet, dbAll, withTx } from '../db';
 import type { Customer, Invoice, Part, Vehicle } from '../types';
 
 let customer: Customer;
@@ -153,5 +153,52 @@ describe('sell', () => {
       opId: 'op-seq-2'
     });
     expect(second.number).toBe('INV-000002');
+  });
+});
+
+describe('numbering after a legacy import', () => {
+  it('skips invoice numbers already used by imported records instead of aborting the sale', async () => {
+    // Simulate the reported state: a legacy import wrote invoices numbered
+    // INV-000001/INV-000002 while the invoice sequence still points at 1.
+    const now = Date.now();
+    await withTx(['invoices'], 'readwrite', async (tx) => {
+      for (const number of ['INV-000001', 'INV-000002']) {
+        await tx.put('invoices', {
+          id: `inv_legacy_${number}`, createdAt: now, updatedAt: now, number, type: 'manual' as const,
+          customerId: null, vehicleId: null, jobCardId: null, date: now,
+          lines: [{
+            id: `lin_${number}`, kind: 'part' as const, name: 'Imported sale', qty: 1,
+            ratePaisa: 1000, discountPaisa: 0, taxRate: 0, taxPaisa: 0, totalPaisa: 1000, costPaisa: 0
+          }],
+          subtotalPaisa: 1000, discountPaisa: 0, taxPaisa: 0, totalPaisa: 1000,
+          paidPaisa: 1000, duePaisa: 0, paymentStatus: 'paid' as const, status: 'completed' as const,
+          shiftId: null, createdBy: 'Legacy import'
+        });
+      }
+    });
+
+    const inv = await sell({
+      customerId: customer.id,
+      vehicleId: vehicle.id,
+      lines: [{ kind: 'part', refId: part.id, name: part.name, qty: 1, ratePaisa: 600_000, taxRate: 0 }],
+      payments: [{ method: 'cash', amountPaisa: 600_000 }],
+      actor: owner,
+      opId: 'op-after-import-1'
+    });
+
+    expect(inv.number).toBe('INV-000003');
+
+    const second = await sell({
+      customerId: customer.id,
+      vehicleId: vehicle.id,
+      lines: [{ kind: 'part', refId: part.id, name: part.name, qty: 1, ratePaisa: 600_000, taxRate: 0 }],
+      payments: [{ method: 'cash', amountPaisa: 600_000 }],
+      actor: owner,
+      opId: 'op-after-import-2'
+    });
+    expect(second.number).toBe('INV-000004');
+
+    const numbers = (await dbAll<Invoice>('invoices')).map((i) => i.number);
+    expect(new Set(numbers).size).toBe(numbers.length);
   });
 });

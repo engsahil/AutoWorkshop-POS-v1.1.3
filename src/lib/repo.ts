@@ -41,11 +41,40 @@ export async function mutate<T>(_stores: StoreName[], fn: (tx: Tx) => Promise<T>
   return withTx([...STORE_NAMES], 'readwrite', fn);
 }
 
+/**
+ * Stores guarded by a unique `number`/`code` index, keyed by sequence. Historic
+ * imports keep the source document numbers but cannot rewrite the counter, so
+ * the counter can trail records that already exist. Allocation therefore skips
+ * any candidate that is already taken instead of tripping the unique index and
+ * aborting the whole checkout. Keys without a unique index are not scanned.
+ */
+const SEQUENCE_TARGETS: Partial<Record<string, { store: StoreName; index: string }>> = {
+  invoice: { store: 'invoices', index: 'number' },
+  job: { store: 'jobcards', index: 'number' },
+  purchase: { store: 'purchases', index: 'number' },
+  return: { store: 'returns', index: 'number' },
+  customer: { store: 'customers', index: 'code' }
+};
+
 export async function nextNumber(tx: Tx, key: string): Promise<string> {
   const seq = await tx.get<Sequence>('sequences', key);
   if (!seq) throw new ValidationError(`Missing document sequence "${key}".`);
-  const value = seq.next;
-  await tx.put('sequences', { ...seq, next: seq.next + 1, updatedAt: Date.now() });
+  const target = SEQUENCE_TARGETS[key];
+  let value = seq.next;
+  if (target) {
+    const safeLimit = value + 100000;
+    // Skip numbers already used by existing (possibly imported) documents.
+    while (value < safeLimit) {
+      const candidate = `${seq.prefix}${pad(value, seq.padding)}`;
+      const hit = await tx.by<{ id?: string }>(target.store, target.index, candidate);
+      if (!hit.length) break;
+      value += 1;
+    }
+    if (value >= safeLimit) {
+      throw new ValidationError(`Unable to allocate a unique "${key}" number. Please review document numbering in Settings.`);
+    }
+  }
+  await tx.put('sequences', { ...seq, next: value + 1, updatedAt: Date.now() });
   return `${seq.prefix}${pad(value, seq.padding)}`;
 }
 
