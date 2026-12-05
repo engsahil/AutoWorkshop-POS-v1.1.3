@@ -63,6 +63,41 @@ export interface ItemSalesResult {
   totals: ItemSalesTotals;
 }
 
+/**
+ * Allocates an invoice-level discount across its lines so the parts always add
+ * back up to `subtotal − invoice discount`, to the paisa.
+ *
+ * Rounding each share independently leaves a residual of a paisa or two (a
+ * report could read 349,999.99 against a 350,000.00 invoice). The residual is
+ * therefore given to the lines with the largest remainder, which keeps every
+ * share within one paisa of its proportional value and makes the item-wise
+ * totals reconcile exactly with the sales summary.
+ */
+export function allocateInvoiceDiscount(inv: Invoice): Map<string, number> {
+  const shares = new Map<string, number>();
+  const grosses = inv.lines.map((l) => Math.max(0, l.ratePaisa * l.qty - l.discountPaisa));
+  const subtotal = grosses.reduce((a, g) => a + g, 0);
+  const discount = Math.min(Math.max(0, Math.round(inv.discountPaisa || 0)), subtotal);
+  if (subtotal <= 0) {
+    for (const l of inv.lines) shares.set(l.id, 0);
+    return shares;
+  }
+  // Planned shares are the gross values scaled by (subtotal − discount) / subtotal.
+  const targets = grosses.map((g) => g * (subtotal - discount));
+  const nets = targets.map((t) => Math.floor(t / subtotal));
+  let residual = subtotal - discount - nets.reduce((a, n) => a + n, 0);
+  const order = targets
+    .map((t, i) => ({ i, remainder: t - nets[i] * subtotal }))
+    .sort((a, b) => b.remainder - a.remainder || a.i - b.i);
+  for (const { i } of order) {
+    if (residual <= 0) break;
+    nets[i] += 1;
+    residual--;
+  }
+  inv.lines.forEach((l, i) => shares.set(l.id, nets[i]));
+  return shares;
+}
+
 interface Aggregate {
   row: ItemSalesRow;
   invoices: Set<string>;
@@ -78,18 +113,23 @@ interface Aggregate {
  */
 export function itemSales(invoices: Invoice[], kind: 'part' | 'service' | 'labor' | 'all' = 'part'): ItemSalesResult {
   const groups = new Map<string, Aggregate>();
+  const seenInvoices = new Set<string>();
   let lineCount = 0;
 
   for (const inv of invoices) {
     if (inv.status !== 'completed') continue;
-    const subtotal = inv.lines.reduce((a, l) => a + l.ratePaisa * l.qty - l.discountPaisa, 0);
-    const ratio = subtotal > 0 ? (subtotal - inv.discountPaisa) / subtotal : 1;
+    // One invoice contributes once, however many times a caller lists it, so a
+    // merged daily/weekly/monthly view can never double-count a sale.
+    if (seenInvoices.has(inv.id)) continue;
+    seenInvoices.add(inv.id);
+    // Invoice discounts are allocated once per invoice (see allocateInvoiceDiscount).
+    const shares = allocateInvoiceDiscount(inv);
     for (const line of inv.lines) {
       if (kind !== 'all' && line.kind !== kind) continue;
       const piece = line.kind === 'part' ? line.piece : undefined;
       const key = `${line.kind}:${line.refId ?? line.name.toLowerCase()}|${piece ?? ''}`;
       const gross = line.ratePaisa * line.qty - line.discountPaisa;
-      const revenue = Math.round(gross * ratio);
+      const revenue = shares.get(line.id) ?? 0;
       const existing = groups.get(key);
       const entry: Aggregate = existing ?? {
         row: {

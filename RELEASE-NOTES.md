@@ -24,6 +24,21 @@
   excluded, unpaid and partially paid invoices follow the existing rules, returns remain in the
   returns register, and no sales, payment, stock or invoice logic changed.
 
+### Reports → Item-wise sales
+
+- New **Item-wise sales** tab in Reports with **Daily / Weekly / Monthly** period tabs. Each tab opens on the
+  workshop day, the current Monday-based week and the current month respectively (Settings timezone), uses the
+  date picker for a specific window, and lists every individual spare part, service and labour line with its
+  type, quantity, unit selling price, line total, invoice references and a total row. Switching tabs only
+  changes the window; the underlying invoice records are never rewritten, so no sale is duplicated or lost.
+- CSV export for this tab follows the same columns as the on-screen table.
+
+### Accuracy
+
+- Item-level invoice discounts are now allocated with a largest-remainder step, so line totals add up to net
+  sales **exactly** (previously a paisa per invoice could be left over from independent rounding).
+- A completed invoice is counted once even if it is supplied twice, which makes merged period views safe.
+
 ### Version
 
 - Version strings updated to 1.2.0 (`APP_VERSION`, `package.json`, `api/health.ts`).
