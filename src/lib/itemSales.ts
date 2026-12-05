@@ -1,5 +1,5 @@
 /**
- * Item-wise sales and invoice line statistics (v1.1.3).
+ * Item-wise sales and invoice line statistics (v1.1.3, extended for v1.2.0).
  *
  * Definitions kept identical to analytics.ts so the Analytics table, Reports
  * and the invoice list all reconcile with the headline figures:
@@ -12,24 +12,42 @@
  * the sales summary can never disagree. Returns are reported separately by the
  * summary; they are not silently subtracted from item quantities here, so a
  * return cannot hide a sale that actually happened in the period.
+ *
+ * Since v1.2.0 the sales reports cover **every** billed line — spare parts,
+ * workshop services and labour — with the item type, the unit selling price
+ * as billed and the invoice references behind each row. Callers pass kind
+ * 'all' for complete item-wise reporting; the default stays 'part' only for
+ * compatibility with older part-only call sites.
  */
 import type { Invoice, LineItem, Piece } from './types';
 
+/** Item category/type label shown in the item-wise sales reports. */
+export type ItemKindLabel = 'Spare Part' | 'Service' | 'Labour';
+
+export function itemKindLabel(kind: LineItem['kind']): ItemKindLabel {
+  return kind === 'part' ? 'Spare Part' : kind === 'service' ? 'Service' : 'Labour';
+}
 
 export interface ItemSalesRow {
   /** Stable grouping key: ref id + piece for catalogue items, name otherwise. */
   key: string;
   refId?: string;
   kind: LineItem['kind'];
+  /** Item category/type: Spare Part, Service or Labour. */
+  typeLabel: ItemKindLabel;
   name: string;
   piece?: Piece;
   qty: number;
+  /** Quantity-weighted average unit selling price as billed (invoice line rate). */
+  unitPaisa: number;
   /** Pre-tax value after line and allocated invoice discounts. */
   revenuePaisa: number;
   /** Gross line value before discounts — useful for "list price" reporting. */
   grossPaisa: number;
   costPaisa: number;
   invoiceCount: number;
+  /** Invoice numbers (transaction references) of every sale behind this row. */
+  invoiceNumbers: string[];
 }
 
 export interface ItemSalesTotals {
@@ -48,12 +66,15 @@ export interface ItemSalesResult {
 interface Aggregate {
   row: ItemSalesRow;
   invoices: Set<string>;
+  invoiceNumbers: Set<string>;
+  /** Σ rate × qty, to derive the quantity-weighted average unit selling price. */
+  rateValuePaisa: number;
 }
 
 /**
- * Groups every line of every completed invoice. `kind` defaults to parts
- * because the customer's request is an item-wise parts summary; 'all' also
- * returns services and labour.
+ * Groups every line of every completed invoice. Pass 'all' for the complete
+ * item-wise sales reports (spare parts and services/labour); 'part' returns
+ * only inventory products and remains the default for compatibility.
  */
 export function itemSales(invoices: Invoice[], kind: 'part' | 'service' | 'labor' | 'all' = 'part'): ItemSalesResult {
   const groups = new Map<string, Aggregate>();
@@ -75,34 +96,47 @@ export function itemSales(invoices: Invoice[], kind: 'part' | 'service' | 'labor
           key,
           refId: line.refId,
           kind: line.kind,
+          typeLabel: itemKindLabel(line.kind),
           // Invoice lines already carry the piece suffix written by the sale
           // transaction ("Footrest (left)"), so the stored name is used as-is.
           name: line.name,
           piece,
           qty: 0,
+          unitPaisa: 0,
           revenuePaisa: 0,
           grossPaisa: 0,
           costPaisa: 0,
-          invoiceCount: 0
+          invoiceCount: 0,
+          invoiceNumbers: []
         },
-        invoices: new Set<string>()
+        invoices: new Set<string>(),
+        invoiceNumbers: new Set<string>(),
+        rateValuePaisa: 0
       };
       entry.row.qty += line.qty;
       entry.row.revenuePaisa += revenue;
       entry.row.grossPaisa += gross;
       entry.row.costPaisa += (line.costPaisa ?? 0) * line.qty;
+      entry.rateValuePaisa += line.ratePaisa * line.qty;
       entry.invoices.add(inv.id);
+      entry.invoiceNumbers.add(inv.number);
       groups.set(key, entry);
       lineCount++;
     }
   }
 
-  const rows = Array.from(groups.values()).map((g) => ({ ...g.row, invoiceCount: g.invoices.size }));
+  const rows = Array.from(groups.values()).map((g) => ({
+    ...g.row,
+    invoiceCount: g.invoices.size,
+    invoiceNumbers: Array.from(g.invoiceNumbers).sort(),
+    unitPaisa: g.row.qty ? Math.round(g.rateValuePaisa / g.row.qty) : 0
+  }));
   for (const row of rows) {
     row.qty = Math.round(row.qty * 1000) / 1000;
     row.revenuePaisa = Math.round(row.revenuePaisa);
     row.grossPaisa = Math.round(row.grossPaisa);
     row.costPaisa = Math.round(row.costPaisa);
+    row.unitPaisa = Math.round(row.unitPaisa);
   }
   rows.sort((a, b) => b.revenuePaisa - a.revenuePaisa || a.name.localeCompare(b.name));
 

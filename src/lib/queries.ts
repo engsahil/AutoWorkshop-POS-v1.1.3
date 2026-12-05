@@ -7,7 +7,7 @@ import type {
 import { summarise, buildSeries, serviceDistribution, type Granularity, type RangeSummary } from './analytics';
 import { dashboardPeriods, zonedAddDays, zonedStartOfMonth } from './time';
 import { rankParts } from './search';
-import { invoiceStats } from './itemSales';
+import { invoiceStats, itemSales } from './itemSales';
 import { onBump } from './bus';
 
 export function range(from: number, to: number) {
@@ -101,6 +101,12 @@ export async function dashboardData(now = Date.now(), timeZone = 'Asia/Karachi')
   const week = summarise(weekInvoices, weekReturns, weekPayments);
   const month = summarise(monthInvoices, monthReturns, monthPayments);
   const prevMonth = summarise(prevMonthInvoices, prevMonthReturns);
+  // Item-wise breakdown behind the daily, weekly and monthly sales summaries:
+  // every billed spare part and service/labour line with quantity, unit selling
+  // price, line total and the invoice references it came from.
+  const todayItems = itemSales(todayInvoices, 'all');
+  const weekItems = itemSales(weekInvoices, 'all');
+  const monthItems = itemSales(monthInvoices, 'all');
   const pendingJobs = jobs.filter((j) => ['draft', 'awaiting_approval', 'approved', 'in_progress', 'on_hold', 'ready'].includes(j.status));
 
   const series = buildSeries(sixMonthsStart, monthBounds.to, 'month', invoicesForSeries, returnsForSeries);
@@ -126,6 +132,9 @@ export async function dashboardData(now = Date.now(), timeZone = 'Asia/Karachi')
     week,
     month,
     prevMonth,
+    todayItems,
+    weekItems,
+    monthItems,
     pendingJobs,
     totalCustomers: customers.filter((c) => !c.archived).length,
     lowStock: parts.filter((p) => !p.archived && p.qty <= p.reorderLevel),

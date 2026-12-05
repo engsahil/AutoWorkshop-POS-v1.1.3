@@ -53,7 +53,8 @@ export default function Analytics() {
     return mechanicPerformance(jobRows, allInvoices.data ?? [], (users.data ?? []).map((u) => ({ id: u.id, name: u.name })));
   }, [jobs.data, allInvoices.data, users.data]);
 
-  const itemTotals = useMemo(() => itemSales(invoices.data ?? [], 'part'), [invoices.data]);
+  // Complete item-wise sales: every billed spare part and service/labour line.
+  const itemTotals = useMemo(() => itemSales(invoices.data ?? [], 'all'), [invoices.data]);
   const visibleItems = useMemo(
     () => sortItemSales(filterItemSales(itemTotals.rows, itemSearch), itemSort, itemDir),
     [itemTotals, itemSearch, itemSort, itemDir]
@@ -75,8 +76,8 @@ export default function Analytics() {
   const exportItems = () => {
     downloadCsv(
       `servixa-item-sales-${range.from}-to-${range.to}`,
-      ['Part', 'Quantity', 'Revenue'],
-      visibleItems.map((r) => [r.name, r.qty, r.revenuePaisa / 100])
+      ['Item', 'Type', 'Qty', 'Unit price', 'Line total', 'Invoices'],
+      visibleItems.map((r) => [r.name, r.typeLabel, r.qty, r.unitPaisa / 100, r.revenuePaisa / 100, r.invoiceNumbers.join(' ')])
     );
   };
   const returnRate = s && s.netSalesPaisa > 0 ? Math.round((s.returnsNetPaisa / s.netSalesPaisa) * 1000) / 10 : 0;
@@ -205,22 +206,22 @@ export default function Analytics() {
                 ? `${fmtDate(from)} → ${fmtDate(to)}`
                 : range.preset === 'today' ? 'Today' : range.preset === 'yesterday' ? 'Yesterday'
                   : range.preset === 'week' ? 'This week' : range.preset === 'month' ? 'This month'
-                    : `${fmtDate(from)} → ${fmtDate(to)}`} · every part sold, not just the top five
+                    : `${fmtDate(from)} → ${fmtDate(to)}`} · every part and service sold, not just the top five
             </div>
           </div>
           <div className="flex items-center gap-8 wrap" style={{ marginLeft: 'auto' }}>
-            <div className="analytics-search"><SearchInput value={itemSearch} onChange={setItemSearch} placeholder="Search part name or SKU…" /></div>
+            <div className="analytics-search"><SearchInput value={itemSearch} onChange={setItemSearch} placeholder="Search item name or SKU…" /></div>
             <Button size="sm" variant="secondary" icon={<Download size={13} />} onClick={exportItems} disabled={!visibleItems.length}>CSV</Button>
           </div>
         </div>
         <div className="report-kpis" style={{ borderTop: '1px solid var(--border)' }}>
           <div className="report-kpi"><div className="lbl">Total items sold</div><div className="val">{formatQty(itemTotals.totals.qty)}</div><div className="hint">all lines in range</div></div>
-          <div className="report-kpi"><div className="lbl">Distinct products</div><div className="val">{itemTotals.totals.distinctProducts}</div><div className="hint">{itemTotals.rows.length} item rows</div></div>
+          <div className="report-kpi"><div className="lbl">Distinct items</div><div className="val">{itemTotals.totals.distinctProducts}</div><div className="hint">{itemTotals.rows.length} item rows</div></div>
           <div className="report-kpi"><div className="lbl">Gross sales</div><div className="val">{formatMoney(s?.grossSalesPaisa ?? 0, { currency: settings.profile.currency, decimals: false })}</div><div className="hint">before discounts</div></div>
           <div className="report-kpi"><div className="lbl">Net sales</div><div className="val">{formatMoney(s?.netSalesPaisa ?? 0, { currency: settings.profile.currency, decimals: false })}</div><div className="hint">after discounts</div></div>
         </div>
         {itemTotals.rows.length === 0 ? (
-          <EmptyState icon={<PackageSearch size={20} />} title="No parts sold in this period" message="Choose another date range or record a sale in POS." />
+          <EmptyState icon={<PackageSearch size={20} />} title="No sales in this period" message="Choose another date range or record a sale in POS." />
         ) : visibleItems.length === 0 ? (
           <EmptyState icon={<PackageSearch size={20} />} title="No item matches this search" message="Clear the search to see every product sold in the period." />
         ) : (
@@ -229,25 +230,28 @@ export default function Analytics() {
               <thead>
                 <tr>
                   <th className="sortable" onClick={() => toggleItemSort('name')} scope="col">
-                    Part{itemSort === 'name' && <span className="sort-caret">{itemDir === 'asc' ? '▲' : '▼'}</span>}
+                    Item{itemSort === 'name' && <span className="sort-caret">{itemDir === 'asc' ? '▲' : '▼'}</span>}
                   </th>
+                  <th scope="col">Type</th>
                   <th className="num sortable" onClick={() => toggleItemSort('qty')} scope="col">
                     Qty{itemSort === 'qty' && <span className="sort-caret">{itemDir === 'asc' ? '▲' : '▼'}</span>}
                   </th>
+                  <th className="num" scope="col">Unit price</th>
                   <th className="num sortable" onClick={() => toggleItemSort('revenue')} scope="col">
-                    Revenue{itemSort === 'revenue' && <span className="sort-caret">{itemDir === 'asc' ? '▲' : '▼'}</span>}
+                    Line total{itemSort === 'revenue' && <span className="sort-caret">{itemDir === 'asc' ? '▲' : '▼'}</span>}
                   </th>
+                  <th scope="col">Invoices</th>
                 </tr>
               </thead>
               <tbody>
                 {visibleItems.map((row) => (
                   <tr key={row.key}>
-                    <td className="truncate" style={{ maxWidth: 320 }}>
-                      {row.name}
-                      {row.invoiceCount > 1 && <span className="tiny muted"> · {row.invoiceCount} invoices</span>}
-                    </td>
+                    <td className="truncate" style={{ maxWidth: 220 }}>{row.name}</td>
+                    <td className="tiny nowrap">{row.typeLabel}</td>
                     <td className="num">{formatQty(row.qty)}</td>
-                    <td className="num">{formatMoney(row.revenuePaisa, { currency: settings.profile.currency, decimals: false })}</td>
+                    <td className="num">{formatMoney(row.unitPaisa, { currency: settings.profile.currency })}</td>
+                    <td className="num">{formatMoney(row.revenuePaisa, { currency: settings.profile.currency })}</td>
+                    <td className="mono tiny truncate" style={{ maxWidth: 170 }} title={row.invoiceNumbers.join(', ') || undefined}>{row.invoiceNumbers.join(', ') || '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -265,13 +269,13 @@ export default function Analytics() {
       <div className="dash-row bottom" style={{ marginTop: 14 }}>
         <Card>
           <CardHeader title="Product movers" sub="Top and lowest quantities sold in the selected range" />
-          {itemTotals.rows.length === 0 ? <EmptyState title="No part sales in range" /> : (
+          {itemTotals.rows.length === 0 ? <EmptyState title="No sales in range" /> : (
             <div className="grid-2 seller-lists">
               <div>
                 <div className="seller-list-title">Top-selling</div>
                 <div className="table-wrap">
                   <table className="table compact">
-                    <thead><tr><th>Part</th><th className="num">Qty</th><th className="num">Revenue</th></tr></thead>
+                    <thead><tr><th>Item</th><th className="num">Qty</th><th className="num">Revenue</th></tr></thead>
                     <tbody>
                       {topSellers.map((p) => (
                         <tr key={p.key}><td className="truncate" style={{ maxWidth: 190 }}>{p.name}</td><td className="num">{formatQty(p.qty)}</td><td className="num">{formatMoney(p.revenuePaisa, { currency: settings.profile.currency, decimals: false })}</td></tr>
@@ -284,7 +288,7 @@ export default function Analytics() {
                 <div className="seller-list-title">Lowest-selling</div>
                 <div className="table-wrap">
                   <table className="table compact">
-                    <thead><tr><th>Part</th><th className="num">Qty</th><th className="num">Revenue</th></tr></thead>
+                    <thead><tr><th>Item</th><th className="num">Qty</th><th className="num">Revenue</th></tr></thead>
                     <tbody>
                       {lowestSellers.map((p) => (
                         <tr key={p.key}><td className="truncate" style={{ maxWidth: 190 }}>{p.name}</td><td className="num">{formatQty(p.qty)}</td><td className="num">{formatMoney(p.revenuePaisa, { currency: settings.profile.currency, decimals: false })}</td></tr>

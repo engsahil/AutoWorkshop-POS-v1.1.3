@@ -1,6 +1,6 @@
 # Servixa — Auto Workshop Management POS
 
-**Version 1.1.3** · Offline-first workshop management: POS billing, job cards, inventory, purchasing,
+**Version 1.2.0** · Offline-first workshop management: POS billing, job cards, inventory, purchasing,
 returns, warranty, cash shifts, staff and reporting.
 
 Servixa runs entirely in the browser. Every record is stored in **IndexedDB on this device**; there is no
@@ -12,7 +12,7 @@ account to create on a server, no telemetry, and no data leaves the machine unle
 
 | Module | Capability |
 | --- | --- |
-| **Dashboard** | Timezone-aware today/week/month totals, sales line chart, service donut, monthly bars, recent jobs/invoices, audit feed, low-stock strip |
+| **Dashboard** | Timezone-aware today/week/month totals with item-wise sales breakdowns, sales line chart, service donut, monthly bars, recent jobs/invoices, audit feed, low-stock strip |
 | **POS Billing** | Scan/search items, split payments (cash/card/bank/online), change, partial payment, idempotent checkout |
 | **Job Cards** | Draft → awaiting approval → approved → in progress / on hold → ready → completed, mechanic assignment, conversion to invoice |
 | **Invoices** | Filters, date range, expandable line items, products and quantity per invoice, payment recording, void, CSV export, A4/80 mm/58 mm print |
@@ -24,7 +24,7 @@ account to create on a server, no telemetry, and no data leaves the machine unle
 | **Warranty** | Registration against invoice lines, claims, expiry alerts |
 | **Expenses** | Categorised, dated, approve workflow, shift-linked cash expenses |
 | **Mechanics & Staff** | Staff records, mechanic assignment, workload |
-| **Reports / Analytics** | Daily overview, P&L, sales register, expense/purchase/return registers, item-wise sales with search/sort/CSV, revenue trend, payment mix, mechanic performance |
+| **Reports / Analytics** | Daily overview, P&L, sales register, expense/purchase/return registers, item-wise sales (spare parts and services) with search/sort/CSV, revenue trend, payment mix, mechanic performance |
 | **Users & Roles** | Five roles with granular permissions, per-role matrix editing |
 | **Settings** | Business profile, documents & prefixes, appearance (logo/login artwork, optional snowman), security, notifications, data management: JSON backup, checksummed archive v2, safety copies, legacy JSON import |
 
@@ -202,7 +202,7 @@ Accounts are local. Passwords are stored as **PBKDF2-SHA-256** hashes with a per
 reaches the UI. Failed sign-ins are audited, with an optional lockout.
 
 This is **not** server-grade security. Anyone with access to the browser profile or the operating-system
-account can read the database, and HTTPS cannot protect a local file store. Servixa v1.1.3 is designed for
+account can read the database, and HTTPS cannot protect a local file store. Servixa v1.2.0 is designed for
 a single workshop workstation; do not treat it as multi-tenant or tamper-proof.
 
 ---

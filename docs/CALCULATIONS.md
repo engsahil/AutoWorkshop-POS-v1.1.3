@@ -42,9 +42,13 @@ line revenue    = line gross × invoice ratio            (rounded to paisa)
 ```
 
 Invoice-level discounts are allocated proportionally, so the sum of item revenue equals **net sales** for the
-same period. Rows are grouped by `(kind, refId, piece)`; a pair and a left piece of the same product are separate
-rows. `distinctProducts` counts different `(kind, refId or name)` values, while `totalQty` sums line quantities.
-Returns do not reduce item quantities (they are reported by the returns register).
+same period. Since v1.2.0 the item-wise tables cover **every** billed line — spare parts, workshop services
+and labour — each with its type (Spare Part / Service / Labour), quantity, unit selling price (the quantity
+-weighted average of the invoiced line rates) and the invoice numbers behind the row. Rows are grouped by
+`(kind, refId, piece)`; a pair and a left piece of the same product are separate rows, and the same item sold
+on several invoices is aggregated with every invoice reference kept. `distinctProducts` counts different
+`(kind, refId or name)` values, while `totalQty` sums line quantities. Returns do not reduce item quantities
+(they are reported by the returns register).
 
 ## Paired stock
 
