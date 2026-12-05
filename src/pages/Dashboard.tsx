@@ -13,7 +13,7 @@ import { dashboardData } from '../lib/queries';
 import { useApp } from '../state/AppContext';
 import { trend, percent } from '../lib/analytics';
 import { assetUrl } from '../lib/assets';
-import { fmtDate, formatMoney, relTime } from '../lib/money';
+import { fmtDate, formatMoney, formatQty, relTime } from '../lib/money';
 import type { AuditEvent, JobCard } from '../lib/types';
 
 type SeriesKey = 'day' | 'month';
@@ -160,10 +160,10 @@ export default function Dashboard() {
           />
           <div className="period-summary">
             {([
-              ['Today', d?.today, d?.periods.today],
-              ['This week', d?.week, d?.periods.week],
-              ['This month', d?.month, d?.periods.month]
-            ] as const).map(([label, summary, bounds]) => (
+              ['Today', d?.today, d?.periods.today, d?.todayItems],
+              ['This week', d?.week, d?.periods.week, d?.weekItems],
+              ['This month', d?.month, d?.periods.month, d?.monthItems]
+            ] as const).map(([label, summary, bounds, items]) => (
               <div className="period-cell" key={label}>
                 <div className="period-head">
                   <span className="period-label">{label}</span>
@@ -179,6 +179,30 @@ export default function Dashboard() {
                   <div><span>Returns</span><b className="mono">{formatMoney(-(summary?.returnsNetPaisa ?? 0), { currency: cur, decimals: false })}</b></div>
                   <div><span>Collected</span><b className="mono">{formatMoney(summary?.collectedPaisa ?? 0, { currency: cur, decimals: false })}</b></div>
                   <div><span>Outstanding</span><b className="mono" style={{ color: (summary?.duePaisa ?? 0) > 0 ? 'var(--danger)' : undefined }}>{formatMoney(summary?.duePaisa ?? 0, { currency: cur, decimals: false })}</b></div>
+                </div>
+                <div className="period-items">
+                  <div className="period-items-head">
+                    <span>Items sold</span>
+                    <span>{items?.rows.length ?? 0} item{(items?.rows.length ?? 0) === 1 ? '' : 's'} · {formatQty(items?.totals.qty ?? 0)} units</span>
+                  </div>
+                  <div className="period-items-list">
+                    {(items?.rows ?? []).map((r) => (
+                      <div className="period-item" key={r.key}>
+                        <div className="pi-row">
+                          <span className="pi-name truncate" title={r.name}>{r.name}</span>
+                          <b className="mono">{formatMoney(r.revenuePaisa, { currency: cur, decimals: false })}</b>
+                        </div>
+                        <div className="pi-sub">
+                          <span className="pi-type">{r.typeLabel}</span>
+                          <span className="mono">{formatQty(r.qty)} × {formatMoney(r.unitPaisa, { currency: cur, decimals: false })}</span>
+                        </div>
+                        {r.invoiceNumbers.length > 0 && (
+                          <div className="pi-refs mono" title={r.invoiceNumbers.join(', ')}>{r.invoiceNumbers.join(', ')}</div>
+                        )}
+                      </div>
+                    ))}
+                    {(items?.rows.length ?? 0) === 0 && <div className="pi-empty">No items sold in this period</div>}
+                  </div>
                 </div>
                 {bounds && <div className="period-range">{fmtDate(bounds.from, tz)} → {fmtDate(bounds.to, tz)}</div>}
               </div>

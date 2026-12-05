@@ -43,7 +43,8 @@ export default function Reports() {
   const supplierMap = useMemo(() => new Map((suppliers.data ?? []).map((x) => [x.id, x.name])), [suppliers.data]);
 
   const s = summary.data;
-  const items = useMemo(() => itemSales(invoices.data ?? [], 'part'), [invoices.data]);
+  // Complete item-wise sales: every billed spare part and service/labour line.
+  const items = useMemo(() => itemSales(invoices.data ?? [], 'all'), [invoices.data]);
   const approvedExpenses = useMemo(() => (expenses.data ?? []).filter((e) => e.status === 'approved'), [expenses.data]);
   const expenseTotal = approvedExpenses.reduce((a, e) => a + e.amountPaisa, 0);
   const byCategory = useMemo(() => {
@@ -73,7 +74,7 @@ export default function Reports() {
         ['Net sales', (s?.netSalesPaisa ?? 0) / 100],
         ['Invoices', s?.invoiceCount ?? 0],
         ['Items sold', items.totals.qty],
-        ['Distinct products', items.totals.distinctProducts],
+        ['Distinct items', items.totals.distinctProducts],
         ['Discounts', (s?.invoiceDiscountPaisa ?? 0) / 100],
         ['Returns', (s?.returnsNetPaisa ?? 0) / 100],
         ['Refunds', (s?.refundsPaisa ?? 0) / 100],
@@ -88,8 +89,8 @@ export default function Reports() {
           i.paidPaisa / 100, i.duePaisa / 100, i.paymentStatus
         ]),
         [],
-        ['Part', 'Quantity', 'Revenue'],
-        ...items.rows.map((r) => [r.name, r.qty, r.revenuePaisa / 100])
+        ['Item', 'Type', 'Qty', 'Unit price', 'Line total', 'Invoices'],
+        ...items.rows.map((r) => [r.name, r.typeLabel, r.qty, r.unitPaisa / 100, r.revenuePaisa / 100, r.invoiceNumbers.join(' ')])
       ];
       downloadCsv(`servixa-daily-report-${range.from}-to-${range.to}`, rows[0].map(String), rows.slice(1));
       toast('Report exported as CSV (opens in Excel).');
@@ -170,7 +171,7 @@ export default function Reports() {
                 <div className="report-kpi"><div className="lbl">Gross sales</div><div className="val">{formatMoney(s?.grossSalesPaisa ?? 0, { currency: settings.profile.currency, decimals: false })}</div><div className="hint">before discounts &amp; returns</div></div>
                 <div className="report-kpi"><div className="lbl">Net sales</div><div className="val">{formatMoney(s?.netSalesPaisa ?? 0, { currency: settings.profile.currency, decimals: false })}</div><div className="hint">after discounts</div></div>
                 <div className="report-kpi"><div className="lbl">Total invoices</div><div className="val">{s?.invoiceCount ?? 0}</div><div className="hint">completed</div></div>
-                <div className="report-kpi"><div className="lbl">Items sold</div><div className="val">{formatQty(items.totals.qty)}</div><div className="hint">{items.totals.distinctProducts} distinct products</div></div>
+                <div className="report-kpi"><div className="lbl">Items sold</div><div className="val">{formatQty(items.totals.qty)}</div><div className="hint">{items.totals.distinctProducts} distinct items</div></div>
                 <div className="report-kpi"><div className="lbl">Discounts</div><div className="val">{formatMoney(s?.invoiceDiscountPaisa ?? 0, { currency: settings.profile.currency, decimals: false })}</div><div className="hint">invoice level</div></div>
                 <div className="report-kpi"><div className="lbl">Returns</div><div className="val">{formatMoney(s?.returnsNetPaisa ?? 0, { currency: settings.profile.currency, decimals: false })}</div><div className="hint">credit notes issued</div></div>
                 <div className="report-kpi"><div className="lbl">Refunds</div><div className="val">{formatMoney(s?.refundsPaisa ?? 0, { currency: settings.profile.currency, decimals: false })}</div><div className="hint">paid back to customers</div></div>
@@ -243,14 +244,21 @@ export default function Reports() {
           </Card>
 
           <Card>
-            <div className="card-header"><h3>Item-wise sales</h3><span className="sub">{items.rows.length} items · {formatQty(items.totals.qty)} units</span></div>
-            {items.rows.length === 0 ? <EmptyState title="No part sales in this period" /> : (
+            <div className="card-header"><h3>Item-wise sales</h3><span className="sub">{items.rows.length} items · {formatQty(items.totals.qty)} units · every part and service billed</span></div>
+            {items.rows.length === 0 ? <EmptyState title="No sales in this period" /> : (
               <div className="table-wrap" style={{ maxHeight: 380, overflowY: 'auto' }}>
                 <table className="table compact">
-                  <thead><tr><th>Product</th><th className="num">Quantity</th><th className="num">Revenue</th></tr></thead>
+                  <thead><tr><th>Item</th><th>Type</th><th className="num">Qty</th><th className="num">Unit price</th><th className="num">Line total</th><th>Invoices</th></tr></thead>
                   <tbody>
                     {items.rows.map((r) => (
-                      <tr key={r.key}><td className="truncate" style={{ maxWidth: 320 }}>{r.name}</td><td className="num">{formatQty(r.qty)}</td><td className="num">{formatMoney(r.revenuePaisa, { currency: settings.profile.currency, decimals: false })}</td></tr>
+                      <tr key={r.key}>
+                        <td className="truncate" style={{ maxWidth: 220 }}>{r.name}</td>
+                        <td className="tiny nowrap">{r.typeLabel}</td>
+                        <td className="num">{formatQty(r.qty)}</td>
+                        <td className="num"><Money value={r.unitPaisa} /></td>
+                        <td className="num"><Money value={r.revenuePaisa} /></td>
+                        <td className="mono tiny truncate" style={{ maxWidth: 180 }} title={r.invoiceNumbers.join(', ') || undefined}>{r.invoiceNumbers.join(', ') || '—'}</td>
+                      </tr>
                     ))}
                   </tbody>
                 </table>

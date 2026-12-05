@@ -1,9 +1,32 @@
 # Servixa — Auto Workshop POS · release notes
 
 **Product:** Servixa Auto Workshop Management POS
-**Version:** 1.1.3
-**Release date:** 29 November 2026
+**Version:** 1.2.0
+**Release date:** 5 December 2026
 **Architecture:** static React + TypeScript + Vite PWA, IndexedDB, no backend, no database server, no sync
+
+---
+
+## Version 1.2.0 — services in the item-wise sales reports
+
+### Fixed — services missing from the sales summaries
+
+- **Item-wise sales** now covers every billed line — spare parts, workshop services and labour —
+  instead of inventory parts only. Services billed through invoices were missing from the sales
+  summaries because the item tables filtered to parts; only spare parts appeared.
+- The **daily, weekly and monthly sales summaries** (Dashboard → Sales summary, Reports → Daily
+  overview, Analytics → Item-wise sales) list every individually sold item with its type
+  (Spare Part / Service / Labour), quantity, unit selling price, line total and the invoice
+  numbers behind each row. The same item sold across several invoices is represented accurately,
+  with every underlying invoice reference kept on the row and in the CSV export.
+- Line totals keep the existing discount logic (line discounts plus proportional invoice-level
+  discounts), so the item rows still reconcile with net sales to the paisa. Void invoices stay
+  excluded, unpaid and partially paid invoices follow the existing rules, returns remain in the
+  returns register, and no sales, payment, stock or invoice logic changed.
+
+### Version
+
+- Version strings updated to 1.2.0 (`APP_VERSION`, `package.json`, `api/health.ts`).
 
 ---
 

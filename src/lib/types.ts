@@ -4,7 +4,7 @@
  * floating point drift. Formatting/parsing happens at the edge (money.ts).
  */
 
-export const APP_VERSION = '1.1.3';
+export const APP_VERSION = '1.2.0';
 /** IndexedDB schema version. Bump together with DB_VERSION in db.ts. */
 export const SCHEMA_VERSION = 3;
 export const BACKUP_FORMAT = 'servixa-backup';
