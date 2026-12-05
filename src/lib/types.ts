@@ -1,5 +1,5 @@
 /**
- * Servixa v1.1.3 — domain types.
+ * Servixa v1.2.0 — domain types.
  * All monetary values are stored as INTEGER paisa (1 PKR = 100 paisa) to avoid
  * floating point drift. Formatting/parsing happens at the edge (money.ts).
  */

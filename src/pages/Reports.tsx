@@ -18,7 +18,16 @@ import { formatMoney, fmtDate, fmtDateTime, formatQty } from '../lib/money';
 import { zonedDayRange } from '../lib/time';
 import { itemSales, invoiceStats } from '../lib/itemSales';
 
-type Tab = 'overview' | 'pl' | 'sales' | 'expenses' | 'purchases' | 'returns';
+type Tab = 'overview' | 'pl' | 'sales' | 'sales-summary' | 'expenses' | 'purchases' | 'returns';
+
+/** Period the Daily / Weekly / Monthly sales summaries open on. */
+type SalesPeriod = 'daily' | 'weekly' | 'monthly';
+
+const SALES_PERIOD_COPY: Record<SalesPeriod, { tab: string; title: string; sub: string }> = {
+  daily: { tab: 'Daily sales', title: 'Daily sales summary', sub: 'every item sold on this day' },
+  weekly: { tab: 'Weekly sales', title: 'Weekly sales summary', sub: 'every item sold this week' },
+  monthly: { tab: 'Monthly sales', title: 'Monthly sales summary', sub: 'every item sold this month' }
+};
 
 export default function Reports() {
   const { settings, toast } = useApp();
@@ -30,6 +39,11 @@ export default function Reports() {
   const bounds = zonedDayRange(range.from, range.to, settings.profile.timezone);
   const from = bounds.from;
   const to = bounds.to;
+
+  // The Daily / Weekly / Monthly control drives the existing date filter, so
+  // every register on the page always describes the period shown at the top.
+  const salesPeriod: SalesPeriod = range.preset === 'today' || range.preset === 'yesterday' ? 'daily' : range.preset === 'week' ? 'weekly' : 'monthly';
+  const setSalesPeriod = (p: SalesPeriod) => setRange(defaultRange(p === 'daily' ? 'today' : p === 'weekly' ? 'week' : 'month'));
 
   const summary = useAsync(() => rangeSummary(from, to), [range.from, range.to]);
   const invoices = useAsync(() => invoicesBetween(from, to), [range.from, range.to]);
@@ -115,6 +129,11 @@ export default function Reports() {
         return [i.number, fmtDate(i.date), customerMap.get(i.customerId ?? '') ?? 'Walk-in', st.distinctProducts, st.totalQty, i.status,
           i.subtotalPaisa / 100, i.discountPaisa / 100, i.taxPaisa / 100, i.totalPaisa / 100, i.paidPaisa / 100, i.duePaisa / 100];
       }));
+    } else if (tab === 'sales-summary') {
+      downloadCsv(`servixa-${salesPeriod}-sales-${range.from}-to-${range.to}`, ['Item', 'Type', 'Qty', 'Unit price', 'Line total', 'Invoices'], [
+        ...items.rows.map((r) => [r.name, r.typeLabel, r.qty, r.unitPaisa / 100, r.revenuePaisa / 100, r.invoiceNumbers.join(' ')]),
+        ['Total', '', items.totals.qty, '', items.totals.revenuePaisa / 100, '']
+      ]);
     } else if (tab === 'expenses') {
       downloadCsv('servixa-expenses-register', ['Date', 'Category', 'Description', 'Method', 'Status', 'Amount'], (expenses.data ?? []).map((e) => [fmtDate(e.date), e.category, e.description, e.method, e.status, e.amountPaisa / 100]));
     } else if (tab === 'purchases') {
@@ -136,7 +155,11 @@ export default function Reports() {
         <div className="table-toolbar" style={{ borderBottom: 'none' }}>
           <DateRangeBar value={range} onChange={setRange} compact />
           <div className="grow" />
-          <span className="tiny muted">Period: {fmtDate(from)} → {fmtDate(to)}</span>
+          <span className="tiny muted">
+            {tab === 'sales-summary'
+              ? `${SALES_PERIOD_COPY[salesPeriod].tab}: ${fmtDate(from)} → ${fmtDate(to)}`
+              : `Period: ${fmtDate(from)} → ${fmtDate(to)}`}
+          </span>
         </div>
       </Card>
 
@@ -147,6 +170,7 @@ export default function Reports() {
           { id: 'overview', label: 'Daily overview' },
           { id: 'pl', label: 'Profit & loss' },
           { id: 'sales', label: 'Sales register', count: invoices.data?.length },
+          { id: 'sales-summary', label: 'Item-wise sales' },
           { id: 'expenses', label: 'Expenses', count: expenses.data?.length },
           { id: 'purchases', label: 'Purchases', count: purchases.data?.length },
           { id: 'returns', label: 'Returns', count: returns.data?.length }
@@ -339,6 +363,75 @@ export default function Reports() {
             </div>
           )}
         </Card>
+      )}
+
+      {tab === 'sales-summary' && (
+        <div className="flex-col gap-14">
+          <Card>
+            <div className="card-header" style={{ flexWrap: 'wrap', gap: 10 }}>
+              <div>
+                <h3>{SALES_PERIOD_COPY[salesPeriod].title}</h3>
+                <div className="sub">
+                  {fmtDate(bounds.from)} → {fmtDate(bounds.to)} · {SALES_PERIOD_COPY[salesPeriod].sub} · completed invoices only
+                </div>
+              </div>
+              <div className="segmented" style={{ marginLeft: 'auto' }} role="tablist" aria-label="Sales period">
+                {(['daily', 'weekly', 'monthly'] as const).map((p) => (
+                  <button
+                    key={p}
+                    role="tab"
+                    aria-selected={salesPeriod === p}
+                    className={salesPeriod === p ? 'active' : ''}
+                    onClick={() => setSalesPeriod(p)}
+                  >
+                    {SALES_PERIOD_COPY[p].tab}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {summary.loading && !s ? <Loading /> : (
+              <div className="report-kpis">
+                <div className="report-kpi"><div className="lbl">Net sales</div><div className="val">{formatMoney(s?.netSalesPaisa ?? 0, { currency: settings.profile.currency, decimals: false })}</div><div className="hint">after discounts</div></div>
+                <div className="report-kpi"><div className="lbl">Invoices</div><div className="val">{s?.invoiceCount ?? 0}</div><div className="hint">completed</div></div>
+                <div className="report-kpi"><div className="lbl">Items sold</div><div className="val">{formatQty(items.totals.qty)}</div><div className="hint">{items.rows.length} item rows</div></div>
+                <div className="report-kpi"><div className="lbl">Line total</div><div className="val">{formatMoney(items.totals.revenuePaisa, { currency: settings.profile.currency, decimals: false })}</div><div className="hint">reconciles with net sales</div></div>
+              </div>
+            )}
+          </Card>
+
+          <Card>
+            <div className="card-header"><h3>Item-wise sales</h3><span className="sub">{items.rows.length} items · {formatQty(items.totals.qty)} units · every part and service billed</span></div>
+            {items.rows.length === 0 ? <EmptyState title="No sales in this period" /> : (
+              <div className="table-wrap">
+                <table className="table compact">
+                  <thead><tr><th>Item</th><th>Type</th><th className="num">Qty</th><th className="num">Unit price</th><th className="num">Line total</th><th>Invoices</th></tr></thead>
+                  <tbody>
+                    {items.rows.map((r) => (
+                      <tr key={r.key}>
+                        <td className="truncate" style={{ maxWidth: 220 }}>{r.name}</td>
+                        <td className="tiny nowrap">{r.typeLabel}</td>
+                        <td className="num">{formatQty(r.qty)}</td>
+                        <td className="num"><Money value={r.unitPaisa} /></td>
+                        <td className="num"><Money value={r.revenuePaisa} /></td>
+                        <td className="mono tiny truncate" style={{ maxWidth: 180 }} title={r.invoiceNumbers.join(', ') || undefined}>{r.invoiceNumbers.join(', ') || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td className="strong">Total</td>
+                      <td />
+                      <td className="num strong">{formatQty(items.totals.qty)}</td>
+                      <td />
+                      <td className="num strong"><Money value={items.totals.revenuePaisa} /></td>
+                      <td />
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
+          </Card>
+        </div>
       )}
 
       {tab === 'expenses' && (

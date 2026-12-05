@@ -42,9 +42,15 @@ line revenue    = line gross × invoice ratio            (rounded to paisa)
 ```
 
 Invoice-level discounts are allocated proportionally, so the sum of item revenue equals **net sales** for the
-same period. Since v1.2.0 the item-wise tables cover **every** billed line — spare parts, workshop services
-and labour — each with its type (Spare Part / Service / Labour), quantity, unit selling price (the quantity
--weighted average of the invoiced line rates) and the invoice numbers behind the row. Rows are grouped by
+same period. Each share is rounded to the paisa and the one-paisa-per-invoice rounding residual is given to the
+lines with the largest remainder, so item totals reconcile with net sales **exactly**, not to within a paisa.
+
+The same completed invoice is only ever counted once, even if a caller passes the same record twice, so
+switching between Daily, Weekly and Monthly (or a merged view of them) cannot duplicate a sale.
+
+Since v1.2.0 the item-wise tables cover **every** billed line — spare parts, workshop services and labour —
+each with its type (Spare Part / Service / Labour), quantity, unit selling price (the quantity-weighted
+average of the invoiced line rates) and the invoice numbers behind the row. Rows are grouped by
 `(kind, refId, piece)`; a pair and a left piece of the same product are separate rows, and the same item sold
 on several invoices is aggregated with every invoice reference kept. `distinctProducts` counts different
 `(kind, refId or name)` values, while `totalQty` sums line quantities. Returns do not reduce item quantities
@@ -62,6 +68,21 @@ on several invoices is aggregated with every invoice reference kept. `distinctPr
 price. Purchases, sales, job-card invoicing, voids, returns and adjustments all call `src/lib/paired.ts`; no
 screen performs its own stock arithmetic. Negative stock is refused unless **Settings → Documents → Allow
 selling below available stock** is enabled.
+
+## Sales summary periods
+
+Dashboard → Sales summary, Reports → Item-wise sales and Analytics → Item-wise sales all read the same engine.
+The three period tabs are windows over that engine, so the same item sold twice in a week appears once per day
+(both days) and once in the week, with quantity, unit price and line total for the window being viewed:
+
+| Tab | Window |
+| --- | --- |
+| Daily | the workshop day (Settings timezone), 00:00–23:59:59.999 |
+| Weekly | Monday 00:00 to the end of the day containing today/selected end date |
+| Monthly | the 1st of the month 00:00 to the end of the selected end date |
+
+Line totals are pre-tax, as elsewhere in the sales figures; tax stays in the tax figure and is never folded into
+item revenue.
 
 ## Dashboards and periods
 
