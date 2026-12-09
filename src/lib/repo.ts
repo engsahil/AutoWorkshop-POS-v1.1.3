@@ -6,7 +6,7 @@ import { DEFAULT_SETTINGS, getSettings, saveSettings as persistSettings, STORE_N
 import { hashPassword, passwordIssues, randomSalt } from './auth';
 import { pad, uid } from './ids';
 import { todayISO } from './money';
-import { components, roundStock } from './paired';
+import { assertComponentStockConsistent, components, roundStock } from './paired';
 import type {
   AppNotification, AppSettings, AuditEvent, CashMovement, Customer, JobCard, MetaRecord,
   NotificationType, Part, Permission, PublicUser, Sequence, Service, Labor, Supplier, Vehicle, Warranty,
@@ -544,6 +544,13 @@ export async function updatePart(id: string, patch: Partial<Part>, actor: Actor)
   return mutate(['parts', 'audit'], async (tx) => {
     const part = await tx.get<Part>('parts', id);
     if (!part) throw new ValidationError('Part not found.');
+    assertComponentStockConsistent(part);
+    if ('pairMode' in patch && (patch.pairMode ?? 'none') !== (part.pairMode ?? 'none')) {
+      const history = await tx.by<{ id: string }>('stockMoves', 'partId', id);
+      if (part.qty !== 0 || history.length) {
+        throw new ValidationError('Stock tracking mode cannot be changed for a part with stock or movement history. Create a separate part instead.');
+      }
+    }
     if (patch.sku && patch.sku.trim().toUpperCase() !== part.sku) {
       const dupe = await tx.by<Part>('parts', 'sku', patch.sku.trim().toUpperCase());
       if (dupe.length) throw new ConflictError('That SKU already exists.');
@@ -579,6 +586,8 @@ export async function adjustStock(input: {
   partId: string; delta?: number; absoluteQty?: number; reason: string;
   /** Paired components: absolute left / right counts from a physical count. */
   leftQty?: number; rightQty?: number;
+  /** Optional dialog snapshot: reject a count if the entered side changed meanwhile. */
+  expectedSides?: { leftQty?: number; rightQty?: number };
 }, actor: Actor) {
   if (!input.reason.trim()) throw new ValidationError('A reason is required for stock adjustments.');
   return mutate(['parts', 'stockMoves', 'audit', 'notifications'], async (tx) => {
@@ -587,16 +596,23 @@ export async function adjustStock(input: {
     const now = Date.now();
     let newQty: number;
     if (part.pairMode === 'components' && (input.leftQty != null || input.rightQty != null)) {
+      if (input.expectedSides && ((input.leftQty != null && part.leftQty !== input.expectedSides.leftQty) ||
+          (input.rightQty != null && part.rightQty !== input.expectedSides.rightQty))) {
+        throw new ConflictError('Stock changed since this count was opened. Reopen the adjustment and recount.');
+      }
+      // An inconsistent legacy row requires both sides to be explicitly counted.
+      if (input.leftQty == null || input.rightQty == null) assertComponentStockConsistent(part);
       const current = components(part);
       const left = roundStock(input.leftQty ?? current.left);
       const right = roundStock(input.rightQty ?? current.right);
-      if (left < 0 || right < 0) throw new ValidationError('Stock cannot go below zero.');
+      if (!Number.isFinite(left) || !Number.isFinite(right) || left < 0 || right < 0) throw new ValidationError('Enter valid non-negative side counts.');
       newQty = roundStock(left + right);
-      if (newQty === part.qty) throw new ValidationError('No stock change entered.');
+      if (newQty === part.qty && left === part.leftQty && right === part.rightQty) throw new ValidationError('No stock change entered.');
       await tx.put('parts', { ...part, leftQty: left, rightQty: right, qty: newQty, updatedAt: now });
     } else {
+      if (part.pairMode === 'components') throw new ValidationError('Enter component side counts for this part.');
       newQty = input.absoluteQty != null ? roundStock(input.absoluteQty) : roundStock(part.qty + (input.delta ?? 0));
-      if (newQty < 0) throw new ValidationError('Stock cannot go below zero.');
+      if (!Number.isFinite(newQty) || newQty < 0) throw new ValidationError('Enter a valid non-negative stock quantity.');
       if (newQty === part.qty) throw new ValidationError('No stock change entered.');
       await tx.put('parts', { ...part, qty: newQty, updatedAt: now });
     }

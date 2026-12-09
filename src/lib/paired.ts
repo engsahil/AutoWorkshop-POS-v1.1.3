@@ -65,6 +65,16 @@ export function rateFor(part: Pick<Part, 'pricePaisa' | 'piecePricePaisa' | 'pai
   return Math.round(part.pricePaisa / 2);
 }
 
+/** Never infer an ambiguous historical balance during a stock-changing operation. */
+export function assertComponentStockConsistent(part: Part): void {
+  if (modeOf(part) !== 'components') return;
+  const { leftQty, rightQty, qty } = part;
+  if (leftQty == null || rightQty == null || !Number.isFinite(leftQty) || !Number.isFinite(rightQty) ||
+      !Number.isFinite(qty) || Math.abs(roundStock(leftQty + rightQty) - qty) > 1e-9) {
+    throw new Error(`Component stock for ${part.name} (${part.sku}) is inconsistent. Review both side counts and make an explicit stock adjustment before continuing.`);
+  }
+}
+
 export function components(part: Pick<Part, 'pairMode' | 'leftQty' | 'rightQty' | 'qty'>): { left: number; right: number } {
   if (modeOf(part) !== 'components') return { left: 0, right: 0 };
   if (part.leftQty == null && part.rightQty == null) return { left: part.qty, right: part.qty };
@@ -135,6 +145,7 @@ export function checkStock(part: Part, qty: number, piece: Piece = 'pair'): Stoc
 
 /** Deducts a sale/job line from stock. Never called without a prior check. */
 export function deductStock(part: Part, qty: number, piece: Piece = 'pair', now = Date.now()): Part {
+  assertComponentStockConsistent(part);
   const mode = modeOf(part);
   if (mode === 'components') {
     const { left, right } = components(part);
@@ -148,6 +159,7 @@ export function deductStock(part: Part, qty: number, piece: Piece = 'pair', now 
 
 /** Reverses a sale/job line (void or restocked return). */
 export function restock(part: Part, qty: number, piece: Piece = 'pair', now = Date.now()): Part {
+  assertComponentStockConsistent(part);
   const mode = modeOf(part);
   if (mode === 'components') {
     const { left, right } = components(part);
@@ -161,6 +173,7 @@ export function restock(part: Part, qty: number, piece: Piece = 'pair', now = Da
 
 /** Adds received purchase quantities (and the new unit cost) to stock. */
 export function receiveStock(part: Part, qty: number, piece: Piece = 'pair', costPaisa?: number, now = Date.now()): Part {
+  assertComponentStockConsistent(part);
   const mode = modeOf(part);
   const nextCost = costPaisa != null && costPaisa > 0 ? Math.round(costPaisa) : part.costPaisa;
   if (mode === 'components') {
@@ -202,6 +215,11 @@ export function movementQty(part: Part, qty: number, piece: Piece = 'pair', dire
 export function formatStock(part: Part): string {
   const mode = modeOf(part);
   if (mode === 'components') {
+    try {
+      assertComponentStockConsistent(part);
+    } catch {
+      return `${formatNumber(part.qty)} pcs · side counts need review`;
+    }
     const { left, right } = components(part);
     return `${left} L · ${right} R (${roundStock(left + right)} pcs)`;
   }

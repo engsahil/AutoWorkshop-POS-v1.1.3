@@ -10,14 +10,17 @@ A concrete alternate explanation for the exact numbers exists: `components` pair
 
 ## Confirmed separate defects
 
-- A component adjustment dialog sent its old snapshot for both sides even when only one was entered. A sale while the dialog was open could be overwritten on the other side. Unentered sides are now omitted so the write transaction uses current values.
-- Closing the completed-sale receipt previously retained the old cart and operation ID. A subsequent checkout could return the old invoice rather than create a new sale. Closing now starts a fresh cart, as the existing New sale action does.
+- A component adjustment dialog sent its old snapshot for both sides even when only one was entered. A sale while the dialog was open could be overwritten on the other side. Unentered sides are now omitted, and an entered side is rejected if it changed since the dialog opened.
+- Closing the completed-sale receipt previously retained the old cart and operation ID. A subsequent checkout could return the old invoice rather than create a new sale. Closing now starts a fresh cart, as the existing New sale action does. UI behavior still needs browser verification.
+- On schema upgrade, the existing migration inferred each missing side from the whole total. A component record with qty 154 and missing sides became 154 left + 154 right = 308. A regression test reproduced this. The migration now stamps without rewriting inventory; ambiguous/inconsistent component stock is blocked from stock-changing operations until an explicit count of both sides is entered. No historical quantities are automatically repaired.
+- Changing a part's tracking mode could reinterpret its existing quantity or past movements. Mode changes are now blocked when stock or movement history exists.
 - PR #5 already fixed double restoration when a void follows a return and over-return through repeated return lines.
 
 ## Remaining risks / limitations
 
 - Real-browser reload, PWA offline/installation, all-module UI workflows and the reported customer's specific sequence have not been verified. Automated IndexedDB tests use fake-indexeddb, not a browser.
 - No completed-invoice line editing flow was found; testing a quantity change on an existing completed invoice is not supported by the current UI/transaction API.
-- The pre-existing migration normalizes component stock on a schema upgrade and can rewrite component quantities; it should be reviewed before any release. No migration was introduced or run against customer data in this investigation.
-- An absolute physical count deliberately sets the entered side; concurrent changes to that same side require an operational recount. Other inventory paths and historical data still need further review.
+- The migration is called on startup after initialization, and runs for workspaces with a schema stamp below the current version (or existing unversioned workspaces); a current stamp prevents a second run. It creates an upgrade snapshot and then stamps the version. Snapshots above 12 MB contain metadata only, not a full recoverable copy. The revised migration does not reverse changes made by older versions. An IndexedDB schema upgrade in the existing `openDB` code also deletes named legacy stores; its safety on real legacy installations still needs review. No customer workspace was migrated during this investigation.
+- When a component record is inconsistent, both physical side counts must be explicitly entered in Inventory → Adjust; the correction creates an adjustment movement, even where the total delta is zero. Existing counts must be reviewed, not guessed. The formatted stock display now flags inconsistent side counts; other screens and exports still need browser review.
+- An absolute physical count deliberately sets the entered side; the UI rejects a concurrent change to an entered side, so the user must recount. Other inventory paths and historical data still need further review.
 - Do not silently reconcile old balances. Retain backups and examine discrepancies separately.

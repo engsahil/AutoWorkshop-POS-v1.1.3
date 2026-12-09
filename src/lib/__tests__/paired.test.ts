@@ -104,6 +104,7 @@ describe('paired inventory', () => {
 
       const legacy = base({ pairMode: 'components', qty: 4 });
       expect(components(legacy)).toEqual({ left: 4, right: 4 });
+      expect(formatStock(legacy)).toBe('4 pcs · side counts need review');
     });
   });
 

@@ -68,3 +68,49 @@ describe('component stock counts', () => {
     expect((await dbAll<StockMove>('stockMoves')).filter(m => m.refId === invoice.id).map(m => m.qty)).toEqual([-1, -1]);
   });
 });
+
+describe('sale evidence and stale counts', () => {
+  it.each([
+    { label: 'normal piece', pairMode: undefined, piece: undefined, expected: 153, move: -1 },
+    { label: 'component pair', pairMode: 'components' as const, piece: 'pair' as const, expected: 152, move: -2 },
+    { label: 'component left', pairMode: 'components' as const, piece: 'left' as const, expected: 153, move: -1 }
+  ])('$label has one invoice line and one correctly sized movement', async ({ pairMode, piece, expected, move }) => {
+    const part = pairMode ? await createPart({ name: 'Paired', sku: 'EVIDENCE', pricePaisa: 100,
+      pairMode, leftQty: 77, rightQty: 77 }, owner) : black;
+    const invoice = await sell({ ...sale(part, 1, `evidence-${piece ?? 'normal'}`),
+      lines: [{ kind: 'part', refId: part.id, qty: 1, ratePaisa: 100, piece }] });
+    expect(invoice.lines).toHaveLength(1);
+    expect(invoice.lines[0]).toMatchObject({ qty: 1, piece });
+    const moves = (await dbAll<StockMove>('stockMoves')).filter(m => m.refId === invoice.id);
+    expect(moves).toHaveLength(1);
+    expect(moves[0]).toMatchObject({ qty: move, partId: part.id });
+    expect((await dbGet<Part>('parts', part.id))?.qty).toBe(expected);
+  });
+  it('rejects a stale count for a side changed by a sale', async () => {
+    const part = await createPart({ name: 'Paired', sku: 'STALE', pricePaisa: 100,
+      pairMode: 'components', leftQty: 77, rightQty: 77 }, owner);
+    await sell({ ...sale(part, 1, 'stale-side'), lines: [{ kind: 'part', refId: part.id, qty: 1, ratePaisa: 100, piece: 'left' }] });
+    const { adjustStock } = await import('../repo');
+    await expect(adjustStock({ partId: part.id, leftQty: 75, reason: 'Count', expectedSides: { leftQty: 77, rightQty: 77 } }, owner))
+      .rejects.toThrow(/changed since/i);
+    expect(await dbGet<Part>('parts', part.id)).toMatchObject({ leftQty: 76, rightQty: 77, qty: 153 });
+  });
+  it('invoice payments and repeated payment opId do not deduct inventory again', async () => {
+    const invoice = await sell(sale(black, 1, 'payment-sale'));
+    const { payInvoice } = await import('../transactions');
+    await payInvoice(invoice.id, [{ method: 'cash', amountPaisa: 100 }], owner, 'payment-op');
+    await payInvoice(invoice.id, [{ method: 'cash', amountPaisa: 100 }], owner, 'payment-op');
+    expect((await dbGet<Part>('parts', black.id))?.qty).toBe(153);
+    expect((await dbAll<StockMove>('stockMoves')).filter(m => m.refId === invoice.id).map(m => m.qty)).toEqual([-1]);
+  });
+});
+
+describe('tracking mode protection', () => {
+  it('prevents reinterpreting existing stock and invoice history as paired stock', async () => {
+    const { updatePart } = await import('../repo');
+    await expect(updatePart(black.id, { pairMode: 'components' }, owner)).rejects.toThrow(/tracking mode/i);
+    expect(await dbGet<Part>('parts', black.id)).toEqual(black);
+    const empty = await createPart({ name: 'Empty', sku: 'EMPTY', qty: 0, pricePaisa: 100 }, owner);
+    expect(await updatePart(empty.id, { pairMode: 'components' }, owner)).toMatchObject({ qty: 0, leftQty: 0, rightQty: 0 });
+  });
+});

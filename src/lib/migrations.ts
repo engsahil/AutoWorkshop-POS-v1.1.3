@@ -17,7 +17,7 @@
  * a promise in a dialog.
  */
 import { DATA_SCHEMA_VERSION, openDB, STORE_NAMES, withTx, type StoreName } from './db';
-import { APP_VERSION, type MetaRecord, type Part } from './types';
+import { APP_VERSION, type MetaRecord } from './types';
 
 export type SnapshotReason = 'upgrade' | 'restore' | 'import';
 
@@ -183,27 +183,11 @@ async function isFreshWorkspace(): Promise<boolean> {
   return counts.settings === 0 && counts.users === 0 && counts.invoices === 0 && counts.parts === 0 && counts.customers === 0;
 }
 
-/**
- * One transaction for the whole upgrade: repair inconsistent paired counts,
- * verify that no store lost records, and only then stamp the new schema
- * version. If anything throws, IndexedDB rolls the repair back too, so the
- * workspace is left exactly as it was.
- */
-async function normaliseAndStamp(from: number): Promise<number> {
+/** Stamp the upgrade without guessing or rewriting historical inventory. */
+async function stampMigration(from: number): Promise<void> {
   return withTx([...STORE_NAMES], 'readwrite', async (tx) => {
     const before: Record<string, number> = {};
     for (const store of STORE_NAMES) before[store] = await tx.count(store);
-
-    const parts = await tx.all<Part>('parts');
-    let touched = 0;
-    for (const part of parts) {
-      if (part.pairMode !== 'components') continue;
-      const left = part.leftQty ?? part.qty;
-      const right = part.rightQty ?? part.qty;
-      if (part.leftQty === left && part.rightQty === right && part.qty === left + right) continue;
-      await tx.put('parts', { ...part, leftQty: left, rightQty: right, qty: left + right });
-      touched++;
-    }
 
     for (const store of STORE_NAMES) {
       const after = await tx.count(store);
@@ -215,9 +199,8 @@ async function normaliseAndStamp(from: number): Promise<number> {
     await tx.put('meta', { key: 'schema.version', value: DATA_SCHEMA_VERSION } satisfies MetaRecord);
     await tx.put('meta', {
       key: 'schema.migratedAt',
-      value: { at: Date.now(), from, to: DATA_SCHEMA_VERSION, appVersion: APP_VERSION, partsNormalised: touched }
+      value: { at: Date.now(), from, to: DATA_SCHEMA_VERSION, appVersion: APP_VERSION, partsNormalised: 0 }
     } satisfies MetaRecord);
-    return touched;
   });
 }
 
@@ -234,10 +217,10 @@ export async function runDataMigrations(): Promise<MigrationResult> {
     return { from, to: DATA_SCHEMA_VERSION, alreadyCurrent: true, counts };
   }
 
-  // A verified safety snapshot precedes any change to the schema stamp.
+  // Capture a safety snapshot before stamping; large snapshots may contain metadata only.
   const snapshot = await createSafetySnapshot('upgrade', `Before upgrading the workspace schema ${from} → ${DATA_SCHEMA_VERSION}`);
 
-  await normaliseAndStamp(from);
+  await stampMigration(from);
 
   // Re-read counts for the result; the transaction above already refused to
   // commit if any store lost records.
