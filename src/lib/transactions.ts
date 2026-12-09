@@ -313,17 +313,24 @@ export async function voidInvoice(invoiceId: string, reason: string, actor: Acto
     if (!inv) throw new ValidationError('Invoice not found.');
     if (inv.status === 'void') throw new ValidationError('This invoice is already void.');
     const now = Date.now();
+    // Returned quantities have already been settled, whether physically restocked
+    // or deliberately discarded. A void must only reverse the remaining sale.
+    const returns = await tx.by<ReturnDoc>('returns', 'invoiceId', inv.id);
     for (const line of inv.lines) {
       if (line.kind !== 'part' || !line.refId) continue;
+      const returned = returns.flatMap((doc) => doc.lines)
+        .filter((l) => l.lineId === line.id).reduce((sum, l) => sum + l.qty, 0);
+      const remaining = Math.max(0, line.qty - returned);
+      if (!remaining) continue;
       const part = await tx.get<Part>('parts', line.refId);
       if (!part) continue;
       const piece = line.piece ?? 'pair';
-      await tx.put('parts', restock(part, line.qty, piece, now));
+      await tx.put('parts', restock(part, remaining, piece, now));
       await tx.put('stockMoves', {
         id: uid('stm'), createdAt: now, updatedAt: now, partId: part.id, type: 'void',
-        qty: movementQty(part, line.qty, piece, 'in'),
+        qty: movementQty(part, remaining, piece, 'in'),
         unitCostPaisa: part.costPaisa, refType: 'invoice', refId: inv.id,
-        note: isPaired(part) ? movementNote(part, line.qty, piece, `Void ${inv.number}`) : `Void ${inv.number}: ${reason}`,
+        note: isPaired(part) ? movementNote(part, remaining, piece, `Void ${inv.number}`) : `Void ${inv.number}: ${reason}`,
         date: now, createdBy: actor.name,
         ...(isPaired(part) ? { piece } : {})
       });
@@ -719,9 +726,11 @@ export async function createReturn(input: ReturnInput): Promise<ReturnDoc> {
       if (!line) throw new ValidationError('Invoice line not found.');
       const remaining = line.qty - (previous[line.id] ?? 0);
       if (req.qty <= 0) continue;
-      if (req.qty > remaining + 1e-9) {
+      if (!Number.isFinite(req.qty) || req.qty > remaining + 1e-9) {
         throw new ValidationError(`Only ${remaining} of "${line.name}" remain returnable.`);
       }
+      // Account for repeated line IDs within this request as well as prior documents.
+      previous[line.id] = (previous[line.id] ?? 0) + req.qty;
       const netUnit = (line.ratePaisa * line.qty - line.discountPaisa) / line.qty;
       const invRatio = invoice.subtotalPaisa > 0 ? (invoice.subtotalPaisa - invoice.discountPaisa) / invoice.subtotalPaisa : 1;
       const base = Math.round(netUnit * req.qty * invRatio);

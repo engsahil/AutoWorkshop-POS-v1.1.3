@@ -214,3 +214,23 @@ describe('cash shift reconciliation', () => {
     expect((await dbAll<Purchase>('purchases')).length).toBe(0);
   });
 });
+
+describe('return and void stock integrity', () => {
+  it.each([true, false])('voids only the unreturned quantity (restock=%s)', async (restock) => {
+    await createReturn({ invoiceId: invoice.id, lines: [{ lineId: invoice.lines[0].id, qty: 2, restock }],
+      refundMethod: 'cash', reason: 'Partial return', actor: owner, opId: 'return-before-void' });
+    const { voidInvoice } = await import('../transactions');
+    await voidInvoice(invoice.id, 'Cancelled', owner);
+    expect((await dbGet<Part>('parts', part.id))?.qty).toBe(restock ? 10 : 8);
+    await expect(voidInvoice(invoice.id, 'Again', owner)).rejects.toThrow(/already void/i);
+    expect((await dbGet<Part>('parts', part.id))?.qty).toBe(restock ? 10 : 8);
+  });
+
+  it('rejects repeated line IDs that together exceed the sold quantity atomically', async () => {
+    await expect(createReturn({ invoiceId: invoice.id,
+      lines: [{ lineId: invoice.lines[0].id, qty: 3, restock: true }, { lineId: invoice.lines[0].id, qty: 3, restock: true }],
+      refundMethod: 'cash', reason: 'Duplicate lines', actor: owner, opId: 'duplicate-return-lines' })).rejects.toThrow(/remain/i);
+    expect((await dbGet<Part>('parts', part.id))?.qty).toBe(6);
+    expect(await dbAll('returns')).toHaveLength(0);
+  });
+});
