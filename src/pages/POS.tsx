@@ -473,7 +473,7 @@ export default function POS() {
                 </div>
                 <div className="flex items-center gap-8 wrap">
                   {line.part && (
-                    <div className="segmented" aria-label={`Piece for ${line.name}`}>
+                    <div className="segmented" aria-label={`Piece for ${line.name}`} title="One pair contains one left and one right piece">
                       {(['pair', 'left', 'right'] as Piece[]).map((p) => (
                         <button
                           key={p}
@@ -486,6 +486,7 @@ export default function POS() {
                       ))}
                     </div>
                   )}
+                  {line.part && line.piece === 'pair' && <span className="tiny muted">1 pair = 1 left + 1 right</span>}
                   <div className="qty">
                     <button onClick={() => updateQty(line.key, -1)} aria-label="Decrease quantity"><Minus size={11} /></button>
                     <input
@@ -619,12 +620,12 @@ export default function POS() {
 
       <Modal
         open={!!receipt}
-        onClose={() => setReceipt(null)}
+        onClose={maybeReset}
         title="Sale complete"
         sub={receipt ? `${receipt.number} · ${formatMoney(receipt.totalPaisa, { currency })}` : ''}
         footer={
           <>
-            <Button variant="ghost" onClick={() => setReceipt(null)}>Close</Button>
+            <Button variant="ghost" onClick={maybeReset}>Close</Button>
             {can('invoices.view') && receipt && (
               <Button variant="secondary" onClick={() => navigate(`/invoices?open=${receipt.id}`)}>Open invoice</Button>
             )}
