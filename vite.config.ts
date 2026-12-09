@@ -63,6 +63,12 @@ export default defineConfig(({ mode }) => ({
     testTimeout: 20000,
     hookTimeout: 20000
   },
+  // Permit Arena's proxied preview host while keeping Vite's Host-header
+  // protection enabled for all unrelated domains.
+  preview: {
+    host: '0.0.0.0',
+    allowedHosts: ['.e2b.app']
+  },
   build: {
     target: 'es2020',
     chunkSizeWarningLimit: 900,

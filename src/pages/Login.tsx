@@ -5,6 +5,7 @@ import { AuthShell } from '../components/AuthShell';
 import { useApp } from '../state/AppContext';
 import { Button, Field, Input, PasswordField } from '../components/ui';
 import { DEFAULT_LOGIN_ART } from '../lib/assets';
+import { safeInternalPath } from '../lib/navigation';
 
 export default function Login() {
   const { settings, login } = useApp();
@@ -29,8 +30,7 @@ export default function Login() {
       setError(res.error ?? 'Unable to sign in.');
       return;
     }
-    const next = params.get('next');
-    navigate(next && next.startsWith('/') ? next : '/', { replace: true });
+    navigate(safeInternalPath(params.get('next')) ?? '/', { replace: true });
   };
 
   return (
