@@ -40,3 +40,31 @@ describe('stock sale integrity', () => {
     expect(moves.reduce((sum, m) => sum + m.qty, 0)).toBe(-11);
   });
 });
+
+describe('component stock counts', () => {
+  it('preserves a newer sale on the untouched side during a one-sided count', async () => {
+    const paired = await createPart({ name: 'Mirror', sku: 'MIR', pricePaisa: 100,
+      pairMode: 'components', leftQty: 77, rightQty: 77 }, owner);
+    await sell({ ...sale(paired, 1, 'side-sale'), lines: [{ kind: 'part', refId: paired.id, qty: 1, ratePaisa: 100, piece: 'left' }] });
+    const { adjustStock } = await import('../repo');
+    // The right-side physical count was entered in a dialog opened before the sale.
+    // Omitting leftQty makes adjustStock read the latest left side inside its transaction.
+    await adjustStock({ partId: paired.id, rightQty: 80, reason: 'Count right side' }, owner);
+    expect(await dbGet<Part>('parts', paired.id)).toMatchObject({ leftQty: 76, rightQty: 80, qty: 156 });
+  });
+
+  it('records a component pair as two physical pieces, not a duplicated transaction', async () => {
+    const paired = await createPart({ name: 'Paired mirror', sku: 'PAIR', pricePaisa: 100,
+      pairMode: 'components', leftQty: 77, rightQty: 77 }, owner);
+    const invoice = await sell({ ...sale(paired, 1, 'pair-sale'), lines: [{ kind: 'part', refId: paired.id, qty: 1, ratePaisa: 100, piece: 'pair' }] });
+    expect(await dbGet<Part>('parts', paired.id)).toMatchObject({ leftQty: 76, rightQty: 76, qty: 152 });
+    expect((await dbAll<StockMove>('stockMoves')).filter(m => m.refId === invoice.id).map(m => m.qty)).toEqual([-2]);
+  });
+
+  it('deducts the sum of repeated invoice lines exactly once each', async () => {
+    const input = sale(black, 1, 'multiple-lines');
+    const invoice = await sell({ ...input, lines: [...input.lines, ...input.lines] });
+    expect((await dbGet<Part>('parts', black.id))?.qty).toBe(152);
+    expect((await dbAll<StockMove>('stockMoves')).filter(m => m.refId === invoice.id).map(m => m.qty)).toEqual([-1, -1]);
+  });
+});

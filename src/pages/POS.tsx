@@ -619,12 +619,12 @@ export default function POS() {
 
       <Modal
         open={!!receipt}
-        onClose={() => setReceipt(null)}
+        onClose={maybeReset}
         title="Sale complete"
         sub={receipt ? `${receipt.number} · ${formatMoney(receipt.totalPaisa, { currency })}` : ''}
         footer={
           <>
-            <Button variant="ghost" onClick={() => setReceipt(null)}>Close</Button>
+            <Button variant="ghost" onClick={maybeReset}>Close</Button>
             {can('invoices.view') && receipt && (
               <Button variant="secondary" onClick={() => navigate(`/invoices?open=${receipt.id}`)}>Open invoice</Button>
             )}

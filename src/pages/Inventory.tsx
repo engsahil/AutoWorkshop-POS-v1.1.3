@@ -183,7 +183,7 @@ function AdjustDialog({ part, onClose, onDone }: { part: Part | null; onClose: (
     try {
       await adjustStock(
         componentsMode
-          ? { partId: part.id, reason, leftQty: Number(left === '' ? (part.leftQty ?? part.qty) : left), rightQty: Number(right === '' ? (part.rightQty ?? part.qty) : right) }
+          ? { partId: part.id, reason, leftQty: left === '' ? undefined : Number(left), rightQty: right === '' ? undefined : Number(right) }
           : mode === 'absolute'
             ? { partId: part.id, absoluteQty: Number(value || 0), reason }
             : { partId: part.id, delta: Number(value || 0), reason },
