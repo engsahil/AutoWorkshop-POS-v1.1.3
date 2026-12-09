@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { getSettings, saveSettings, ensureInitialised } from '../lib/db';
+import { getSettings, ensureInitialised } from '../lib/db';
 import { readSession, login as authLogin, logout as authLogout, writeSession } from '../lib/auth';
 import { listUsers, primeSettingsSnapshot, runAutomatedChecks, updateSettings as persistSettings } from '../lib/repo';
 import { unreadNotifications } from '../lib/queries';
@@ -148,7 +148,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const saveAppSettings = useCallback(async (next: AppSettings) => {
     await persistSettings(next, { id: user?.id ?? 'system', name: user?.name ?? 'System', role: user?.role });
     setSettings(next);
-    await saveSettings(next);
   }, [user]);
 
   const setUser = useCallback((u: PublicUser) => {
