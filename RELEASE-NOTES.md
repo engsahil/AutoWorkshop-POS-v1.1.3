@@ -1,9 +1,44 @@
 # Servixa — Auto Workshop POS · release notes
 
 **Product:** Servixa Auto Workshop Management POS
-**Version:** 1.2.0
-**Release date:** 5 December 2026
+**Version:** 2.1.0
+**Release date:** 17 December 2026
 **Architecture:** static React + TypeScript + Vite PWA, IndexedDB, no backend, no database server, no sync
+
+---
+
+## Version 2.1.0 — daily overview reporting and login-screen restore
+
+### Added — Daily overview summary cards (Reports → Daily overview)
+
+- **Expenses** card beside Outstanding: approved expense total for the selected period with the
+  number of approved entries beneath it, calculated with the same rule as the Expenses register
+  and updating with every date filter (Today … Custom range).
+- **Remaining balance** card at the end of the KPI row:
+  `collected − refunds − approved expenses`. `Collected` sums every payment method (cash, card,
+  bank, online), so the card is labelled a balance rather than physical cash. Returns are not
+  subtracted twice — a credit note never enters `collected`, and a refund is counted once.
+- **Import existing data** on the login and first-time setup screens: validates a Servixa JSON
+  backup or a data-archive ZIP (format, version, checksum, relationships), previews the record
+  counts found, downloads a safety copy when the device already holds data, then replaces the
+  workspace in one transaction and re-reads it to verify counts, invoice items, settings and the
+  new sign-in before reporting success. Runs entirely in the browser; nothing is uploaded.
+  Backups never contain passwords, so the workflow picks the administrator account and sets a
+  new password with the existing PBKDF2 mechanism.
+
+### Fixed — returns not deducted from the daily overview
+
+- **Net sales** on Reports → Daily overview now reads `gross − invoice discounts − returns`,
+  so a day with gross 21,100 and returns 1,100 shows net 20,000 instead of repeating the gross
+  figure. The accounting engine is unchanged: `netSales` keeps its documented definition
+  (before returns) because item-wise sales, the P&L and the dashboard reconcile against it;
+  the correction happens only at the overview display layer, deducting returns exactly once.
+
+### Version
+
+- Application version is now **2.1.0** (`APP_VERSION`, `package.json`, `api/health.ts`).
+  Backup (`BACKUP_VERSION`), archive (`ARCHIVE_VERSION`) and database (`SCHEMA_VERSION`)
+  versions are deliberately unchanged, so backups from earlier releases still import.
 
 ---
 

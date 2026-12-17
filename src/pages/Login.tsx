@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertCircle, ArrowRight, User } from 'lucide-react';
+import { AlertCircle, ArrowRight, CheckCircle2, User } from 'lucide-react';
 import { AuthShell } from '../components/AuthShell';
+import { ImportFromBackup } from '../components/ImportFromBackup';
 import { useApp } from '../state/AppContext';
 import { Button, Field, Input, PasswordField } from '../components/ui';
 import { DEFAULT_LOGIN_ART } from '../lib/assets';
@@ -45,6 +46,13 @@ export default function Login() {
       <h1>{settings.loginCopy.heading || 'Welcome back'}</h1>
       <p className="auth-sub">{settings.loginCopy.subtitle || 'Access your workshop to continue'}</p>
 
+      {params.get('imported') === '1' && (
+        <div className="alert alert-success" role="status" style={{ marginBottom: 4 }}>
+          <CheckCircle2 size={15} />
+          <span>Data imported and verified. Sign in with the account and password you just set.</span>
+        </div>
+      )}
+
       <form className="auth-form" onSubmit={submit} noValidate>
         {error && (
           <div className="alert alert-danger" role="alert">
@@ -85,6 +93,12 @@ export default function Login() {
         <Link to="/help">Help &amp; Guide</Link>
         <span style={{ opacity: 0.4 }}>·</span>
         <Link to="/privacy">Privacy &amp; Terms</Link>
+      </div>
+
+      <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center' }}>
+        <div className="divider" style={{ width: '100%' }} />
+        <span className="tiny muted">Moving from an older installation?</span>
+        <ImportFromBackup />
       </div>
 
       <div className="alert alert-info" style={{ marginTop: 16, fontSize: 11.5 }}>

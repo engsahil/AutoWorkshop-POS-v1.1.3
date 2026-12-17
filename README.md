@@ -1,6 +1,6 @@
 # Servixa — Auto Workshop Management POS
 
-**Version 1.2.0** · Offline-first workshop management: POS billing, job cards, inventory, purchasing,
+**Version 2.1.0** · Offline-first workshop management: POS billing, job cards, inventory, purchasing,
 returns, warranty, cash shifts, staff and reporting.
 
 Servixa runs entirely in the browser. Every record is stored in **IndexedDB on this device**; there is no
@@ -202,7 +202,7 @@ Accounts are local. Passwords are stored as **PBKDF2-SHA-256** hashes with a per
 reaches the UI. Failed sign-ins are audited, with an optional lockout.
 
 This is **not** server-grade security. Anyone with access to the browser profile or the operating-system
-account can read the database, and HTTPS cannot protect a local file store. Servixa v1.2.0 is designed for
+account can read the database, and HTTPS cannot protect a local file store. Servixa 2.1.0 is designed for
 a single workshop workstation; do not treat it as multi-tenant or tamper-proof.
 
 ---

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowRight, Building2, Check, Eye, EyeOff, ShieldCheck, User } from 'lucide-react';
 import { AuthShell } from '../components/AuthShell';
+import { ImportFromBackup } from '../components/ImportFromBackup';
 import { useApp } from '../state/AppContext';
 import { Button, Field, Input, PasswordField } from '../components/ui';
 import { createInitialAdmin, ValidationError, ConflictError } from '../lib/repo';
@@ -127,6 +128,12 @@ export default function Setup() {
           <ShieldCheck size={12} /> Passwords are hashed locally (PBKDF2). Setup can only be completed once.
         </div>
       </form>
+
+      <div style={{ marginTop: 18, display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center' }}>
+        <div className="divider" style={{ width: '100%' }} />
+        <span className="tiny muted">Already have data from an older installation?</span>
+        <ImportFromBackup />
+      </div>
     </AuthShell>
   );
 }
